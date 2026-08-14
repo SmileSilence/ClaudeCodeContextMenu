@@ -1,7 +1,8 @@
 """
 Claude Code Context Menu — Windows 右键菜单工具
-为文件夹右键菜单添加两个 Claude Code 启动项（V4 Pro / V4 Flash），
+为文件夹右键菜单添加一个 Claude Code 启动项（Claude Code 单一菜单项），
 使用 PowerShell 启动并注入 DeepSeek API 环境变量。
+启动后默认进入多模式协调模式，使用过程中通过模式切换自动对应模型。
 """
 
 import sys
@@ -32,76 +33,73 @@ CONFIG_PATH = PROJECT_DIR / "config.json"
 # Claude 可执行文件路径
 CLAUDE_CMD = r"C:\Users\19163\AppData\Roaming\npm\claude.cmd"
 
-# 旧的单菜单项（安装时自动清理）
-OLD_MENU_KEY = "ClaudeCode"
-OLD_LAUNCHER = PROJECT_DIR / "launcher.bat"
-
 # 注册表基础路径（HKCU 下，无需管理员权限）
 REG_PATHS = {
     "folder": r"Software\Classes\Directory\shell",
     "background": r"Software\Classes\Directory\Background\shell",
 }
 
-# 两个模型变体配置
-VARIANTS = {
-    "v4pro": {
-        "menu_name": "Claude Code (V4 Pro)",
-        "reg_key": "ClaudeCodeV4Pro",
-        "launcher": PROJECT_DIR / "launcher_v4pro.ps1",
-    },
-    "v4flash": {
-        "menu_name": "Claude Code (V4 Flash)",
-        "reg_key": "ClaudeCodeV4Flash",
-        "launcher": PROJECT_DIR / "launcher_v4flash.ps1",
-    },
-}
+# 单一菜单项配置
+MENU_NAME = "Claude Code"
+REG_KEY = "ClaudeCode"
+LAUNCHER = PROJECT_DIR / "launcher.ps1"
+
+# 旧版（v2）双菜单项注册表键（安装时自动清理）
+OLD_REG_KEYS = ["ClaudeCodeV4Pro", "ClaudeCodeV4Flash"]
+
+# 旧版（v2）启动脚本（安装时自动清理）
+OLD_LAUNCHERS = [
+    PROJECT_DIR / "launcher_v4pro.ps1",
+    PROJECT_DIR / "launcher_v4flash.ps1",
+]
 
 
 # ── 旧菜单清理 ───────────────────────────────────────
 def remove_old_menu():
-    """移除旧版本（v1）的单菜单项和 launcher.bat。"""
+    """移除旧版本（v2）的双菜单项（V4 Pro / V4 Flash）和旧启动脚本。"""
     removed_any = False
 
-    # 删除旧注册表键
+    # 删除旧的注册表键（4 个键路径，含各自 command 子键）
     for context in ["folder", "background"]:
         base = REG_PATHS[context]
-        for path in [rf"{base}\{OLD_MENU_KEY}\command", rf"{base}\{OLD_MENU_KEY}"]:
-            try:
-                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
-                print(f"  ✓ 已清理旧菜单: HKCU\\{path}")
-                removed_any = True
-            except FileNotFoundError:
-                pass
-            except OSError as e:
-                print(f"  ⚠ 清理旧菜单失败: HKCU\\{path}: {e}")
+        for reg_key in OLD_REG_KEYS:
+            for path in [rf"{base}\{reg_key}\command", rf"{base}\{reg_key}"]:
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                    print(f"  ✓ 已清理旧菜单: HKCU\\{path}")
+                    removed_any = True
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    print(f"  ⚠ 清理旧菜单失败: HKCU\\{path}: {e}")
 
-    # 删除旧的 launcher.bat
-    if OLD_LAUNCHER.exists():
-        OLD_LAUNCHER.unlink()
-        print(f"  ✓ 已删除旧启动脚本: {OLD_LAUNCHER.name}")
-        removed_any = True
+    # 删除旧的启动脚本（如果存在）
+    for launcher in OLD_LAUNCHERS:
+        if launcher.exists():
+            launcher.unlink()
+            print(f"  ✓ 已删除旧启动脚本: {launcher.name}")
+            removed_any = True
 
     if removed_any:
         print()
 
 
 # ── 注册表操作 ───────────────────────────────────────
-def get_menu_key_path(context: str, variant: str) -> str:
+def get_menu_key_path(context: str) -> str:
     """获取完整的注册表菜单键路径。"""
     base = REG_PATHS[context]
-    return f"{base}\\{VARIANTS[variant]['reg_key']}"
+    return f"{base}\\{REG_KEY}"
 
 
-def add_context_menu(context: str, variant: str) -> bool:
+def add_context_menu(context: str) -> bool:
     """
     添加右键菜单项。
     context: "folder"（右键文件夹）或 "background"（右键空白区域）
-    variant: "v4pro" 或 "v4flash"
     """
     target_var = "%1" if context == "folder" else "%V"
-    key_path = get_menu_key_path(context, variant)
-    menu_name = VARIANTS[variant]["menu_name"]
-    launcher = VARIANTS[variant]["launcher"]
+    key_path = get_menu_key_path(context)
+    menu_name = MENU_NAME
+    launcher = LAUNCHER
 
     if not launcher.exists():
         print(f"  ✗ 启动脚本不存在: {launcher}")
@@ -137,9 +135,9 @@ def add_context_menu(context: str, variant: str) -> bool:
     return True
 
 
-def remove_context_menu(context: str, variant: str) -> bool:
+def remove_context_menu(context: str) -> bool:
     """移除右键菜单项。"""
-    key_path = get_menu_key_path(context, variant)
+    key_path = get_menu_key_path(context)
     command_path = f"{key_path}\\command"
 
     errors = []
@@ -156,17 +154,15 @@ def remove_context_menu(context: str, variant: str) -> bool:
 
 
 def check_status() -> dict:
-    """检查当前菜单项状态。返回 {variant: {context: 状态}}。"""
+    """检查当前菜单项状态。返回 {context: 状态}。"""
     status = {}
-    for variant_key in VARIANTS:
-        status[variant_key] = {}
-        for context in ["folder", "background"]:
-            key_path = get_menu_key_path(context, variant_key)
-            try:
-                winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path)
-                status[variant_key][context] = "已安装"
-            except FileNotFoundError:
-                status[variant_key][context] = "未安装"
+    for context in ["folder", "background"]:
+        key_path = get_menu_key_path(context)
+        try:
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path)
+            status[context] = "已安装"
+        except FileNotFoundError:
+            status[context] = "未安装"
     return status
 
 
@@ -229,23 +225,18 @@ def prompt_api_key(existing_key: str | None) -> str | None:
 # ── UI ───────────────────────────────────────────────
 def print_banner():
     print("=" * 55)
-    print("  Claude Code 右键菜单工具 — DeepSeek 双模型版")
+    print("  Claude Code 右键菜单工具 — DeepSeek（多模式协调）")
     print("=" * 55)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="为 Windows 文件夹右键菜单添加 Claude Code 启动项（V4 Pro / V4 Flash）"
+        description="为 Windows 文件夹右键菜单添加 Claude Code 启动项（单一菜单项，多模式协调）"
     )
     subparsers = parser.add_subparsers(dest="action", help="操作")
 
     # install
     install_parser = subparsers.add_parser("install", help="安装右键菜单")
-    install_parser.add_argument(
-        "--variant", choices=["v4pro", "v4flash", "both"],
-        default="both",
-        help="模型变体（默认: both）"
-    )
     install_parser.add_argument(
         "--context", choices=["folder", "background", "both"],
         default="both",
@@ -254,11 +245,6 @@ def main():
 
     # uninstall
     uninstall_parser = subparsers.add_parser("uninstall", help="移除右键菜单")
-    uninstall_parser.add_argument(
-        "--variant", choices=["v4pro", "v4flash", "both"],
-        default="both",
-        help="模型变体（默认: both）"
-    )
     uninstall_parser.add_argument(
         "--context", choices=["folder", "background", "both"],
         default="both",
@@ -289,36 +275,28 @@ def main():
                 CONFIG_PATH.unlink()
                 print("  ✓ 已删除配置文件\n")
 
-        # 自动清理旧版本
+        # 自动清理旧版本（v2 双菜单项）
         remove_old_menu()
 
-        variants = [k for k in VARIANTS] if args.variant == "both" else [args.variant]
         contexts = ["folder", "background"] if args.context == "both" else [args.context]
 
         print("正在安装右键菜单...\n")
-        for vk in variants:
-            label = VARIANTS[vk]["menu_name"]
-            print(f"[{label}]")
-            for ctx in contexts:
-                ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
-                print(f"  [{ctx_label}]")
-                add_context_menu(ctx, vk)
+        for ctx in contexts:
+            ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
+            print(f"  [{ctx_label}]")
+            add_context_menu(ctx)
             print()
 
         print(f"安装完成。在文件夹上右键即可看到菜单项。")
 
     elif args.action == "uninstall":
-        variants = [k for k in VARIANTS] if args.variant == "both" else [args.variant]
         contexts = ["folder", "background"] if args.context == "both" else [args.context]
 
         print("正在移除右键菜单...\n")
-        for vk in variants:
-            label = VARIANTS[vk]["menu_name"]
-            print(f"[{label}]")
-            for ctx in contexts:
-                ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
-                print(f"  [{ctx_label}]")
-                remove_context_menu(ctx, vk)
+        for ctx in contexts:
+            ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
+            print(f"  [{ctx_label}]")
+            remove_context_menu(ctx)
             print()
 
         print("移除完成。")
@@ -326,17 +304,12 @@ def main():
     elif args.action == "status":
         print()
         status = check_status()
-        for vk, ctx_status in status.items():
-            label = VARIANTS[vk]["menu_name"]
-            print(f"[{label}]")
-            for ctx, state in ctx_status.items():
-                ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
-                icon = "✓" if state == "已安装" else "✗"
-                print(f"  {icon} {ctx_label}: {state}")
-            launcher = VARIANTS[vk]["launcher"]
-            print(f"  启动脚本: {launcher}")
-            print()
+        for ctx, state in status.items():
+            ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
+            icon = "✓" if state == "已安装" else "✗"
+            print(f"  {icon} {ctx_label}: {state}")
 
+        print(f"  启动脚本: {LAUNCHER}")
         print(f"图标路径: {ICON_PATH}")
         print()
 

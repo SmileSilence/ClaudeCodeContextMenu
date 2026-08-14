@@ -1,6 +1,10 @@
-﻿param($TargetDir)
+param($TargetDir)
 
-# ── DeepSeek API 环境变量（V4 Flash 快速模型） ──
+# ── DeepSeek API 环境变量（多模式协调模式） ──
+# 启动后默认进入多模式协调模式（对应 deepseek-v4-flash 模型）。
+# 使用过程中可通过切换模式自动对应模型：
+#   架构 / 编码 模式        → deepseek-v4-pro[1m]（主力模型）
+#   调试 / 多模式协调 / 分析 / 提问 模式 → deepseek-v4-flash（快速模型）
 $env:ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic"
 $configPath = Join-Path $PSScriptRoot "config.json"
 if (Test-Path $configPath) {
@@ -15,7 +19,7 @@ $env:CLAUDE_CODE_SUBAGENT_MODEL = "deepseek-v4-flash"
 $env:CLAUDE_CODE_EFFORT_LEVEL = "max"
 
 Write-Host "╔══════════════════════════════════════════╗" -ForegroundColor Cyan
-Write-Host "║     Claude Code — DeepSeek V4 Flash      ║" -ForegroundColor Cyan
+Write-Host "║ Claude Code — DeepSeek（多模式协调） ║" -ForegroundColor Cyan
 Write-Host "╚══════════════════════════════════════════╝" -ForegroundColor Cyan
 Write-Host ""
 
