@@ -1,15 +1,12 @@
-"""
-Claude Code Context Menu — Windows 右键菜单工具
-为文件夹右键菜单添加一个 Claude Code 启动项（Claude Code 单一菜单项），
-使用 PowerShell 启动并注入 DeepSeek API 环境变量。
-启动后默认进入多模式协调模式，使用过程中通过模式切换自动对应模型。
+r"""
+Agent 启动 右键菜单工具 — Windows 文件夹右键级联菜单
+在文件夹右键菜单中添加「Agent 启动」级联菜单，下含「Claude Code」和「Codex」两个子项。
+使用 PowerShell 启动，自动注入 DeepSeek API 环境变量（API Key 从 api-keys.json 读取）。
+修改 HKCU\Software\Classes 注册表，无需管理员权限。
 """
 
 import sys
-import os
-import json
 import argparse
-import subprocess
 from pathlib import Path
 
 # 强制 UTF-8 输出，避免 GBK 编码问题
@@ -27,11 +24,18 @@ else:
 
 # ── 常量 ──────────────────────────────────────────────
 PROJECT_DIR = Path(__file__).parent
-ICON_PATH = PROJECT_DIR / "claude.ico"
-CONFIG_PATH = PROJECT_DIR / "config.json"
 
-# Claude 可执行文件路径
+# 级联菜单父键配置
+AGENT_LAUNCH_KEY = "AgentLaunch"
+AGENT_LAUNCH_NAME = "Agent启动"
+AGENT_ICON_PATH = PROJECT_DIR / "agent.ico"
+
+# API Key 单一事实来源（api-keys.json，与全局规范一致）
+API_KEYS_PATH = Path(r"D:\Work\Config\AIConfigs\modes-unified\api-keys.json")
+
+# 可执行文件路径
 CLAUDE_CMD = r"C:\Users\19163\AppData\Roaming\npm\claude.cmd"
+CODEX_CMD = r"C:\Users\19163\AppData\Local\Programs\OpenAI\Codex\bin\codex"
 
 # 注册表基础路径（HKCU 下，无需管理员权限）
 REG_PATHS = {
@@ -39,27 +43,73 @@ REG_PATHS = {
     "background": r"Software\Classes\Directory\Background\shell",
 }
 
-# 单一菜单项配置
-MENU_NAME = "Claude Code"
-REG_KEY = "ClaudeCode"
-LAUNCHER = PROJECT_DIR / "launcher.ps1"
+# 同步脚本（存在时，「同步配置」子项才显示）
+SYNC_SCRIPT = Path(r"D:\Work\Config\AIConfigs\modes-unified\sync.ps1")
 
-# 旧版（v2）双菜单项注册表键（安装时自动清理）
-OLD_REG_KEYS = ["ClaudeCodeV4Pro", "ClaudeCodeV4Flash"]
+# remove 时需要清理的所有可能子键（含条件性的 SyncConfig，用于清理残留）
+ALL_SUBKEYS = ["ClaudeCode", "Codex", "SyncConfig"]
 
-# 旧版（v2）启动脚本（安装时自动清理）
+# 级联菜单子项配置：subkey 名 / 显示名 / 图标路径 / command
+# 注意：subkey 必须是「简单名称」（不带点号前缀），
+# 否则 Windows 会将其当作命名空间去 CommandStore 查找，无法匹配到嵌套 shell 子键。
+def build_submenus(target_var: str) -> list:
+    """构建所有应显示的子项（含条件性的「同步配置」）。
+    每项含 subkey / name / icon / command 四个字段。"""
+    def launcher_cmd(script: Path) -> str:
+        return (
+            f'powershell.exe -NoExit -ExecutionPolicy Bypass '
+            f'-File "{script}" -TargetDir "{target_var}"'
+        )
+
+    items = [
+        {
+            "subkey": "ClaudeCode",
+            "name": "Claude Code",
+            "icon": PROJECT_DIR / "claude.ico",
+            "command": launcher_cmd(PROJECT_DIR / "launcher_claude.ps1"),
+        },
+        {
+            "subkey": "Codex",
+            "name": "Codex",
+            "icon": PROJECT_DIR / "codex.ico",
+            "command": launcher_cmd(PROJECT_DIR / "launcher_codex.ps1"),
+        },
+    ]
+    # 「同步配置」子项：仅当同步脚本存在时才显示。
+    # 同步脚本是可选依赖（由外部统一配置提供），不存在时不应暴露无效的菜单入口。
+    if SYNC_SCRIPT.exists():
+        items.append({
+            "subkey": "SyncConfig",
+            "name": "同步配置",
+            "icon": PROJECT_DIR / "agent.ico",
+            "command": (
+                f'powershell.exe -NoExit -ExecutionPolicy Bypass '
+                f'-File "{SYNC_SCRIPT}"'
+            ),
+        })
+    return items
+
+# 旧版注册表键（v3 单菜单项 + v2 双菜单项，安装时自动清理）
+OLD_REG_KEYS = ["ClaudeCode", "ClaudeCodeV4Pro", "ClaudeCodeV4Flash"]
+
+# v4 首版的旧带点号级联子键（错误写法，带点号前缀，需在 install/uninstall 时清理，
+# 否则残留会导致子项重复，且父键因含残留子键而删除失败）
+OLD_CASCADE_SUBKEYS = ["AgentLaunch.ClaudeCode", "AgentLaunch.Codex"]
+
+# 旧版启动脚本（安装时自动清理）
 OLD_LAUNCHERS = [
-    PROJECT_DIR / "launcher_v4pro.ps1",
-    PROJECT_DIR / "launcher_v4flash.ps1",
+    PROJECT_DIR / "launcher.ps1",          # v3 旧名（已被 launcher_claude.ps1 取代）
+    PROJECT_DIR / "launcher_v4pro.ps1",    # v2
+    PROJECT_DIR / "launcher_v4flash.ps1",  # v2
 ]
 
 
 # ── 旧菜单清理 ───────────────────────────────────────
 def remove_old_menu():
-    """移除旧版本（v2）的双菜单项（V4 Pro / V4 Flash）和旧启动脚本。"""
+    """移除旧版本（v3 单菜单项 + v2 双菜单项）的注册表键和旧启动脚本。"""
     removed_any = False
 
-    # 删除旧的注册表键（4 个键路径，含各自 command 子键）
+    # 删除旧的注册表键（每个键含各自 command 子键）
     for context in ["folder", "background"]:
         base = REG_PATHS[context]
         for reg_key in OLD_REG_KEYS:
@@ -73,6 +123,24 @@ def remove_old_menu():
                 except OSError as e:
                     print(f"  ⚠ 清理旧菜单失败: HKCU\\{path}: {e}")
 
+    # 清理 v4 首版的旧带点号级联子键（位于父键的 shell 子键下）。
+    # 若不清除，install 后新旧子键并存导致菜单重复，且 uninstall 时父键因含残留子键而删除失败。
+    for context in ["folder", "background"]:
+        base = REG_PATHS[context]
+        for subkey in OLD_CASCADE_SUBKEYS:
+            for path in [
+                rf"{base}\{AGENT_LAUNCH_KEY}\shell\{subkey}\command",
+                rf"{base}\{AGENT_LAUNCH_KEY}\shell\{subkey}",
+            ]:
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                    print(f"  ✓ 已清理旧级联子键: HKCU\\{path}")
+                    removed_any = True
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    print(f"  ⚠ 清理旧级联子键失败: HKCU\\{path}: {e}")
+
     # 删除旧的启动脚本（如果存在）
     for launcher in OLD_LAUNCHERS:
         if launcher.exists():
@@ -85,153 +153,130 @@ def remove_old_menu():
 
 
 # ── 注册表操作 ───────────────────────────────────────
-def get_menu_key_path(context: str) -> str:
-    """获取完整的注册表菜单键路径。"""
-    base = REG_PATHS[context]
-    return f"{base}\\{REG_KEY}"
-
-
 def add_context_menu(context: str) -> bool:
     """
-    添加右键菜单项。
+    添加级联右键菜单（父键 + 各子项）。
     context: "folder"（右键文件夹）或 "background"（右键空白区域）
     """
     target_var = "%1" if context == "folder" else "%V"
-    key_path = get_menu_key_path(context)
-    menu_name = MENU_NAME
-    launcher = LAUNCHER
+    base = REG_PATHS[context]
+    parent_path = f"{base}\\{AGENT_LAUNCH_KEY}"
 
-    if not launcher.exists():
-        print(f"  ✗ 启动脚本不存在: {launcher}")
-        return False
+    # 动态构建子项列表（「同步配置」子项仅在 sync.ps1 存在时加入）
+    submenus = build_submenus(target_var)
 
-    # 菜单键（名称 + 图标）
+    # 父键（MUIVerb 显示名 + Icon + SubCommands）
+    # 注意：有子菜单的键，其默认值必须保持为空，显示名改用 MUIVerb 值；
+    # 若给这类键设置了默认值，Windows 不会显示其子菜单（微软 SubCommands 级联菜单文档规定）。
     try:
-        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path)
-        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, menu_name)
-        winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, str(ICON_PATH))
+        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, parent_path)
+        winreg.SetValueEx(key, "MUIVerb", 0, winreg.REG_SZ, AGENT_LAUNCH_NAME)
+        winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, str(AGENT_ICON_PATH))
+        # SubCommands 必须为空字符串：Windows 静态级联菜单靠「空 SubCommands + 嵌套 shell 子键」实现，
+        # 若写入子命令名列表（如 "ClaudeCode;Codex"），Windows 会去 CommandStore 查找而无法展开嵌套子键。
+        winreg.SetValueEx(key, "SubCommands", 0, winreg.REG_SZ, "")
+        # 清除旧版本可能残留的默认值「Agent启动」：残留默认值仍违反「默认值必须为空」的规则，子菜单依旧不显示。
+        try:
+            winreg.DeleteValue(key, "")
+        except FileNotFoundError:
+            pass
         winreg.CloseKey(key)
-        print(f"  ✓ 已创建菜单键: HKCU\\{key_path}")
+        print(f"  ✓ 已创建父键: HKCU\\{parent_path}")
     except OSError as e:
-        print(f"  ✗ 创建菜单键失败: {e}")
+        print(f"  ✗ 创建父键失败: {e}")
         return False
 
-    # 命令键：使用 PowerShell 调用 .ps1 启动脚本
-    command_path = f"{key_path}\\command"
-    command = (
-        f'powershell.exe -NoExit -ExecutionPolicy Bypass '
-        f'-File "{launcher}" -TargetDir "{target_var}"'
-    )
-    try:
-        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, command_path)
-        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
-        winreg.CloseKey(key)
-        print(f"  ✓ 已创建命令键: HKCU\\{command_path}")
-        print(f"    命令: {command}")
-    except OSError as e:
-        print(f"  ✗ 创建命令键失败: {e}")
-        return False
+    # 子项：\shell\<subkey>（MUIVerb 显示名 + Icon）+ \command（默认值）
+    # 子项本身也是「含 command 子键的键」，默认值同样必须为空，显示名改用 MUIVerb。
+    for sub in submenus:
+        submenu_path = f"{parent_path}\\shell\\{sub['subkey']}"
+        command_path = f"{submenu_path}\\command"
+
+        try:
+            key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, submenu_path)
+            winreg.SetValueEx(key, "MUIVerb", 0, winreg.REG_SZ, sub["name"])
+            winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, str(sub["icon"]))
+            # 清除旧版本可能残留的默认值，避免子项同样因默认值非空而不显示。
+            try:
+                winreg.DeleteValue(key, "")
+            except FileNotFoundError:
+                pass
+            winreg.CloseKey(key)
+        except OSError as e:
+            print(f"  ✗ 创建子项失败: HKCU\\{submenu_path}: {e}")
+            return False
+
+        # command 直接取自 build_submenus 预生成的字符串，不再在此处拼接 launcher + TargetDir
+        command = sub["command"]
+        try:
+            key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, command_path)
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+            winreg.CloseKey(key)
+            print(f"  ✓ 已创建子项: {sub['name']}")
+            print(f"    命令: {command}")
+        except OSError as e:
+            print(f"  ✗ 创建命令键失败: HKCU\\{command_path}: {e}")
+            return False
 
     return True
 
 
 def remove_context_menu(context: str) -> bool:
-    """移除右键菜单项。"""
-    key_path = get_menu_key_path(context)
-    command_path = f"{key_path}\\command"
-
+    """移除级联右键菜单。按「子项 command → 子项键 → 父键」顺序删除。"""
+    base = REG_PATHS[context]
+    parent_path = f"{base}\\{AGENT_LAUNCH_KEY}"
     errors = []
-    for path in [command_path, key_path]:
-        try:
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
-            print(f"  ✓ 已删除: HKCU\\{path}")
-        except FileNotFoundError:
-            print(f"  - 不存在，跳过: HKCU\\{path}")
-        except OSError as e:
-            errors.append(f"HKCU\\{path}: {e}")
+
+    # 先删除各子项的 command 与子项键。
+    # 遍历固定的 ALL_SUBKEYS（含条件性的 SyncConfig），而非动态构建的列表：
+    # 即使 sync.ps1 已不存在，「同步配置」残留键也能被清理干净。
+    for subkey in ALL_SUBKEYS:
+        submenu_path = f"{parent_path}\\shell\\{subkey}"
+        command_path = f"{submenu_path}\\command"
+        for path in [command_path, submenu_path]:
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                print(f"  ✓ 已删除: HKCU\\{path}")
+            except FileNotFoundError:
+                print(f"  - 不存在，跳过: HKCU\\{path}")
+            except OSError as e:
+                errors.append(f"HKCU\\{path}: {e}")
+
+    # 最后删除父键
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, parent_path)
+        print(f"  ✓ 已删除: HKCU\\{parent_path}")
+    except FileNotFoundError:
+        print(f"  - 不存在，跳过: HKCU\\{parent_path}")
+    except OSError as e:
+        errors.append(f"HKCU\\{parent_path}: {e}")
 
     return len(errors) == 0
 
 
 def check_status() -> dict:
-    """检查当前菜单项状态。返回 {context: 状态}。"""
+    """检查级联菜单父键状态。返回 {context: 状态}。"""
     status = {}
     for context in ["folder", "background"]:
-        key_path = get_menu_key_path(context)
+        parent_path = f"{REG_PATHS[context]}\\{AGENT_LAUNCH_KEY}"
         try:
-            winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path)
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, parent_path)
             status[context] = "已安装"
         except FileNotFoundError:
             status[context] = "未安装"
     return status
 
 
-def load_config() -> dict:
-    """从 config.json 加载配置，不存在则返回空字典。"""
-    if CONFIG_PATH.exists():
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            return {}
-    return {}
-
-
-def save_config(api_key: str):
-    """保存 API Key 到 config.json。"""
-    CONFIG_PATH.write_text(
-        json.dumps({"api_key": api_key}, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-
-
-def mask_key(api_key: str) -> str:
-    """脱敏展示 Key：前 4 位 + ... + 后 4 位。"""
-    if len(api_key) <= 8:
-        return api_key[:2] + "***" + api_key[-2:]
-    return api_key[:4] + "..." + api_key[-4:]
-
-
-def prompt_api_key(existing_key: str | None) -> str | None:
-    """
-    交互式输入 API Key。
-    - 有已有 Key → 提示可回车保留 / 输入新 Key / 输入 - 清除
-    - 无已有 Key → 提示输入
-    返回新的 Key，输入 - 返回 None（清除）。
-    """
-    if existing_key:
-        print(f"当前 Key: {mask_key(existing_key)}")
-        print("  Enter = 保留  |  输入新 Key = 更新  |  - = 清除")
-        new_key = input("API Key: ").strip()
-        if new_key == "":
-            print("  → 保留原 Key\n")
-            return existing_key
-        elif new_key == "-":
-            print("  → 已清除 Key\n")
-            return None
-        else:
-            print("  → 已更新 Key\n")
-            return new_key
-    else:
-        print("请输入 DeepSeek API Key（从 platform.deepseek.com 获取）")
-        while True:
-            new_key = input("API Key: ").strip()
-            if new_key:
-                print()
-                return new_key
-            print("  ⚠ Key 不能为空，请重新输入")
-
-
 # ── UI ───────────────────────────────────────────────
 def print_banner():
     print("=" * 55)
-    print("  Claude Code 右键菜单工具 — DeepSeek（多模式协调）")
+    print("  Agent 启动 右键菜单工具 — Claude Code / Codex")
     print("=" * 55)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="为 Windows 文件夹右键菜单添加 Claude Code 启动项（单一菜单项，多模式协调）"
+        description="为 Windows 文件夹右键菜单添加 Agent 启动级联菜单（Claude Code / Codex）"
     )
     subparsers = parser.add_subparsers(dest="action", help="操作")
 
@@ -263,36 +308,24 @@ def main():
     print_banner()
 
     if args.action == "install":
-        # ── API Key 配置 ──
-        config = load_config()
-        existing_key = config.get("api_key")
-        new_key = prompt_api_key(existing_key)
-        if new_key:
-            save_config(new_key)
-        elif existing_key:
-            # 用户选择清除 → 删除 config.json
-            if CONFIG_PATH.exists():
-                CONFIG_PATH.unlink()
-                print("  ✓ 已删除配置文件\n")
-
-        # 自动清理旧版本（v2 双菜单项）
+        # 自动清理旧版本（v3 单菜单项 + v2 双菜单项）
         remove_old_menu()
 
         contexts = ["folder", "background"] if args.context == "both" else [args.context]
 
-        print("正在安装右键菜单...\n")
+        print("正在安装级联右键菜单...\n")
         for ctx in contexts:
             ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
             print(f"  [{ctx_label}]")
             add_context_menu(ctx)
             print()
 
-        print(f"安装完成。在文件夹上右键即可看到菜单项。")
+        print("安装完成。在文件夹上右键即可看到「Agent 启动」级联菜单。")
 
     elif args.action == "uninstall":
         contexts = ["folder", "background"] if args.context == "both" else [args.context]
 
-        print("正在移除右键菜单...\n")
+        print("正在移除级联右键菜单...\n")
         for ctx in contexts:
             ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
             print(f"  [{ctx_label}]")
@@ -309,18 +342,19 @@ def main():
             icon = "✓" if state == "已安装" else "✗"
             print(f"  {icon} {ctx_label}: {state}")
 
-        print(f"  启动脚本: {LAUNCHER}")
-        print(f"图标路径: {ICON_PATH}")
+        print(f"  父键图标: {AGENT_ICON_PATH}")
+        for sub in build_submenus("%1"):
+            print(f"  {sub['name']}: {sub['command']}")
+        print(f"  同步脚本: {SYNC_SCRIPT} {'（存在，显示「同步配置」子项）' if SYNC_SCRIPT.exists() else '（不存在，隐藏「同步配置」子项）'}")
         print()
 
-        # API Key 状态
-        config = load_config()
-        api_key = config.get("api_key")
+        # API Key 来源（api-keys.json 单一事实来源）
         print("[API Key]")
-        if api_key:
-            print(f"  ✓ 已配置: {mask_key(api_key)}")
+        print(f"  来源 = {API_KEYS_PATH}")
+        if API_KEYS_PATH.exists():
+            print("  ✓ 文件存在")
         else:
-            print("  ✗ 未配置 — 请运行 install 设置 Key")
+            print("  ✗ 文件不存在")
         print()
 
 

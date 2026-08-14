@@ -1,21 +1,29 @@
 """
-图标生成器 — 纯 Python 标准库生成 Claude Code 风格的 .ico 文件。
+图标生成器 — 纯 Python 标准库生成 Agent 启动级联菜单的 .ico 文件。
 生成多分辨率图标（16/32/48/256px），Windows 右键菜单使用。
+一次性生成三个图标：
+  - claude.ico（Claude 暖橙色）
+  - codex.ico（Codex 青色）
+  - agent.ico（Agent 中性蓝）
+三者共享同一套「圆角深色背景 + 星形火花」绘制逻辑，仅主色不同。
 """
 
 import struct
 from pathlib import Path
 
-# Claude 品牌色：暖橙色
-CLAUDE_ORANGE = (217, 119, 87)       # #D97757 - 主色
-CLAUDE_ORANGE_DARK = (185, 90, 60)   # 深色边框/阴影
-CLAUDE_BG = (30, 30, 30)             # 深色背景
-CLAUDE_BG_LIGHT = (45, 45, 45)       # 浅色背景
+# 各图标主色（星形火花颜色）
+CLAUDE_ORANGE = (217, 119, 87)    # #D97757 - Claude 暖橙
+CODEX_CYAN = (45, 212, 191)       # #2DD4BF - Codex 青色
+AGENT_BLUE = (96, 165, 250)       # #60A5FA - Agent 中性蓝
+
+# 深色背景（所有图标共用，保持 Claude 风格）
+BG_DARK = (30, 30, 30)            # #1E1E1E
 
 
-def _make_bmp(width: int, height: int, bpp: int = 32) -> bytearray:
+def _make_bmp(width: int, height: int, primary: tuple, bpp: int = 32) -> bytearray:
     """
     构建 BMP 像素数据（不含 BITMAPFILEHEADER，含 BITMAPINFOHEADER）。
+    primary: 主色 (R, G, B)，用于绘制星形火花。
     返回整个 BMP 数据块，可直接写入 .ico 文件。
     """
     # 每行 4 字节对齐
@@ -48,17 +56,18 @@ def _make_bmp(width: int, height: int, bpp: int = 32) -> bytearray:
     for y in range(height):
         row_start = headers_size + y * row_bytes
         for x in range(width):
-            r, g, b, a = _pixel_at(x, y, width, height)
+            r, g, b, a = _pixel_at(x, y, width, height, primary)
             offset = row_start + x * 4
             buf[offset:offset + 4] = bytes([b, g, r, a])
 
     return buf
 
 
-def _pixel_at(x: int, y: int, w: int, h: int) -> tuple:
+def _pixel_at(x: int, y: int, w: int, h: int, primary: tuple) -> tuple:
     """
     计算像素颜色 (R, G, B, A)。
-    绘制 Claude 风格图标：深色圆角矩形 + 橙色星形/火花图案。
+    绘制风格：深色圆角矩形 + 主色星形/火花图案。
+    primary: 主色 (R, G, B)，决定火花颜色。
     """
     # 归一化坐标 (0~1)
     nx = x / (w - 1) if w > 1 else 0
@@ -73,31 +82,31 @@ def _pixel_at(x: int, y: int, w: int, h: int) -> tuple:
         return (0, 0, 0, 0)  # 完全透明
 
     # 深色背景
-    bg_r, bg_g, bg_b = CLAUDE_BG
+    bg_r, bg_g, bg_b = BG_DARK
 
-    # 居中绘制一个简化的火花/星形图案（Claude logo 特征）
+    # 居中绘制一个简化的火花/星形图案
     cx, cy = 0.5, 0.5
     dx, dy = nx - cx, ny - cy
     dist = (dx * dx + dy * dy) ** 0.5
 
-    # 火花效果：在中心区域绘制橙色光晕
+    # 火花效果：在中心区域绘制主色光晕
     inner_radius = 0.22
     if dist < inner_radius:
-        # 在中心区域混合橙色
+        # 在中心区域混合主色
         t = 1.0 - (dist / inner_radius)
-        r = int(bg_r + (CLAUDE_ORANGE[0] - bg_r) * t)
-        g = int(bg_g + (CLAUDE_ORANGE[1] - bg_g) * t)
-        b = int(bg_b + (CLAUDE_ORANGE[2] - bg_b) * t)
+        r = int(bg_r + (primary[0] - bg_r) * t)
+        g = int(bg_g + (primary[1] - bg_g) * t)
+        b = int(bg_b + (primary[2] - bg_b) * t)
         return (r, g, b, alpha)
 
-    # 绘制三条射线（抽象火花）
+    # 绘制多条射线（抽象火花）
     angle = _get_angle(dx, dy)
     ray_strength = _ray_strength(angle, dist, 0.42)
 
     if ray_strength > 0:
-        r = int(bg_r + (CLAUDE_ORANGE[0] - bg_r) * ray_strength)
-        g = int(bg_g + (CLAUDE_ORANGE[1] - bg_g) * ray_strength)
-        b = int(bg_b + (CLAUDE_ORANGE[2] - bg_b) * ray_strength)
+        r = int(bg_r + (primary[0] - bg_r) * ray_strength)
+        g = int(bg_g + (primary[1] - bg_g) * ray_strength)
+        b = int(bg_b + (primary[2] - bg_b) * ray_strength)
         return (r, g, b, alpha)
 
     return (bg_r, bg_g, bg_b, alpha)
@@ -128,7 +137,6 @@ def _ray_strength(angle: float, dist: float, max_dist: float) -> float:
     """计算射线强度。绘制 4 条射线形成星形。"""
     import math
     # 4 条射线，间隔 90 度，从 -45 度开始（形成类似十字星的形状）
-    # Claude logo 更像是一个不对称的星形，这里取 4 条对称射线 + 一点偏移
     num_rays = 4
     base_offset = -math.pi / 4  # -45度开始
 
@@ -158,15 +166,18 @@ def _normalize_angle(a: float) -> float:
     return a
 
 
-def generate_ico(output_path: str, sizes: list = None) -> Path:
-    """生成 .ico 文件，包含多个分辨率。"""
+def generate_ico(output_path: str, primary: tuple, sizes: list = None) -> Path:
+    """
+    生成 .ico 文件，包含多个分辨率。
+    primary: 主色 (R, G, B)。
+    """
     if sizes is None:
         sizes = [16, 32, 48, 256]
 
     # 为每个尺寸生成 BMP 数据
     images = []
     for size in sizes:
-        bmp_data = bytes(_make_bmp(size, size))
+        bmp_data = bytes(_make_bmp(size, size, primary))
         images.append((size, size, bmp_data))
 
     # 计算偏移量
@@ -202,7 +213,22 @@ def generate_ico(output_path: str, sizes: list = None) -> Path:
     return path
 
 
+def generate_icons(output_dir) -> list:
+    """一次性生成全部三个图标，返回生成的 Path 列表。"""
+    specs = [
+        ("claude.ico", CLAUDE_ORANGE),
+        ("codex.ico", CODEX_CYAN),
+        ("agent.ico", AGENT_BLUE),
+    ]
+    generated = []
+    for filename, primary in specs:
+        path = Path(output_dir) / filename
+        generate_ico(str(path), primary=primary)
+        generated.append(path)
+    return generated
+
+
 if __name__ == "__main__":
-    out = Path(__file__).parent / "claude.ico"
-    generate_ico(str(out))
-    print(f"已生成图标: {out} ({out.stat().st_size} bytes)")
+    out_dir = Path(__file__).parent
+    for path in generate_icons(out_dir):
+        print(f"已生成图标: {path} ({path.stat().st_size} bytes)")

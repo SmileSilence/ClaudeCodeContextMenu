@@ -1,10 +1,13 @@
-# Claude Code Context Menu
+# Agent 启动 — 右键菜单工具
 
-为 Windows 文件夹右键菜单添加 Claude Code 启动项，使用 PowerShell 启动并自动注入 DeepSeek API 环境变量。
+为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含两个子项：
 
-启动后默认进入**多模式协调模式**（`deepseek-v4-flash`），使用过程中可通过切换模式自动对应模型：
-- 架构 / 编码模式 → `deepseek-v4-pro[1m]`（主力模型）
-- 调试 / 多模式协调 / 分析 / 提问模式 → `deepseek-v4-flash`（快速模型）
+- **Claude Code** — 使用 PowerShell 启动并自动注入 DeepSeek API 环境变量，默认进入多模式协调模式（`deepseek-v4-flash`）
+- **Codex** — 使用 PowerShell 启动并同步 DeepSeek API Key 到 Codex 配置
+
+API Key 统一从 `D:\Work\Config\AIConfigs\modes-unified\api-keys.json`（单一事实来源）读取，不再使用项目内的 `config.json`。
+
+修改 `HKCU\Software\Classes` 注册表，无需管理员权限。
 
 ## 安装
 
@@ -13,6 +16,8 @@ python main.py install                      # 安装（默认 folder + backgroun
 python main.py install --context folder     # 仅文件夹右键
 python main.py install --context background # 仅空白处右键
 ```
+
+安装时会自动清理旧版菜单项（v3 的 `ClaudeCode`、v2 的 `ClaudeCodeV4Pro` / `ClaudeCodeV4Flash`）及旧启动脚本。
 
 ## 移除
 
@@ -25,3 +30,15 @@ python main.py uninstall
 ```bash
 python main.py status
 ```
+
+## 图标
+
+由 `generate_icon.py` 生成三个图标（纯 Python 标准库，多分辨率 16/32/48/256px）：
+
+```bash
+python generate_icon.py
+```
+
+- `claude.ico` — Claude 暖橙色
+- `codex.ico` — Codex 青色
+- `agent.ico` — Agent 中性蓝

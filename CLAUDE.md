@@ -1,4 +1,4 @@
-# ClaudeCodeContextMenu — 项目规范
+# AgentLaunchContextMenu — 项目规范
 
 > 本文档是项目的规范说明与 AI 助手行为指南。
 > **工作区通用规范**参见父目录的 [`CLAUDE.md`](../CLAUDE.md)。
@@ -7,26 +7,28 @@
 
 ## 一、项目概述
 
-为 Windows 文件夹右键菜单添加 Claude Code 启动项。使用 PowerShell 启动，自动注入 DeepSeek API 环境变量。修改 `HKCU\Software\Classes` 注册表，无需管理员权限。
+为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含「Claude Code」和「Codex」两个子项。使用 PowerShell 启动，自动注入 DeepSeek API 环境变量（API Key 从 api-keys.json 读取）。修改 `HKCU\Software\Classes` 注册表，无需管理员权限。
 
-启动后默认进入**多模式协调模式**（`deepseek-v4-flash`），使用过程中通过切换模式自动对应模型：架构 / 编码模式 → `deepseek-v4-pro[1m]`（主力模型），调试 / 多模式协调 / 分析 / 提问模式 → `deepseek-v4-flash`（快速模型）。
+Claude Code 启动后默认进入**多模式协调模式**（`deepseek-v4-flash`），使用过程中通过切换模式自动对应模型：架构 / 编码模式 → `deepseek-v4-pro[1m]`（主力模型），调试 / 多模式协调 / 分析 / 提问模式 → `deepseek-v4-flash`（快速模型）。Codex 启动后自动同步 DeepSeek API Key 到 Codex 配置。
 
 **技术要点**：
 - 注册表操作使用 `winreg` 标准库
-- 启动调用链：右键菜单 → `powershell.exe` → `.ps1` 脚本（设 env vars）→ `claude.cmd`
+- 启动调用链：右键菜单 → `powershell.exe` → `.ps1` 脚本（设 env vars / 同步 Key）→ `claude.cmd` / `codex`
 - 支持两个右键场景：`Directory\shell`（右键文件夹）和 `Directory\Background\shell`（右键文件夹空白区域）
-- 单菜单项：`ClaudeCode`
-- 图标由 `generate_icon.py` 生成（纯 Python 标准库，Claude 暖橙色星形图标）
+- 级联菜单父键：`AgentLaunch`（显示名「Agent启动」），下含子项 `ClaudeCode` / `Codex`（嵌套 shell 子键，简单名称）
+- 图标由 `generate_icon.py` 生成（纯 Python 标准库，三个图标：claude.ico 暖橙 / codex.ico 青色 / agent.ico 中性蓝）
+- API Key 单一事实来源：`D:\Work\Config\AIConfigs\modes-unified\api-keys.json`
 
 ---
 
 ## 二、项目结构
 
 ```
-ClaudeCodeContextMenu/
+AgentLaunchContextMenu/
 ├── main.py                 # 主程序（install / uninstall / status）
-├── launcher.ps1            # 启动脚本（PowerShell，默认多模式协调模式）
-├── generate_icon.py        # 图标生成器（生成 claude.ico）
+├── launcher_claude.ps1     # Claude Code 启动脚本（读 api-keys.json）
+├── launcher_codex.ps1      # Codex 启动脚本（同步 Key 到 config.toml）
+├── generate_icon.py        # 图标生成器（生成 claude.ico / codex.ico / agent.ico）
 ├── install.bat             # 一键安装
 ├── uninstall.bat           # 一键移除
 ├── status.bat              # 查看状态
@@ -51,10 +53,20 @@ python main.py status                       # 查看状态
 
 ### 3.2 注册表路径
 
-- `HKCU\Software\Classes\Directory\shell\ClaudeCode`
-- `HKCU\Software\Classes\Directory\Background\shell\ClaudeCode`
+级联菜单父键（两个 context 各一套）：
 
-安装时会自动清理旧版双菜单项（`ClaudeCodeV4Pro` / `ClaudeCodeV4Flash`）及旧启动脚本。
+- `HKCU\Software\Classes\Directory\shell\AgentLaunch`
+  - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\ClaudeCode`
+  - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\Codex`
+- `HKCU\Software\Classes\Directory\Background\shell\AgentLaunch`（结构相同，command 目标变量用 `%V`）
+
+父键与每个子项的显示名均使用 `MUIVerb` 值，**默认值保持为空**；父键含 `Icon`（agent.ico）与 `SubCommands`（值为**空字符串**），每个子项含 `Icon` 与 `command`。
+
+> 级联菜单采用 Windows 静态级联菜单的「嵌套键」方式：父键 `SubCommands` 值为空字符串，子项作为父键 `shell` 子键下的**简单名称**子键（`ClaudeCode` / `Codex`，不带点号前缀）。若 `SubCommands` 写入子命令名列表或子键名带点号前缀，Windows 会去 `CommandStore` 查找命名空间，导致子项无法展开。
+>
+> 另一个关键约束：**有子菜单的键（父键、以及含 `command` 子键的子项）默认值必须为空**，显示名须改用 `MUIVerb` 值。若给这类键设置了默认值（例如把「Agent启动」写进默认值），Windows 不会显示其子菜单。因此父键与子项的显示名都通过 `MUIVerb` 写入，并确保默认值为空。
+
+安装时会自动清理旧版菜单项（v3 的 `ClaudeCode`、v2 的 `ClaudeCodeV4Pro` / `ClaudeCodeV4Flash`）及旧启动脚本（`launcher.ps1` / `launcher_v4pro.ps1` / `launcher_v4flash.ps1`）。
 
 ### 3.3 环境变量配置
 
@@ -71,6 +83,10 @@ python main.py status                       # 查看状态
 | `CLAUDE_CODE_EFFORT_LEVEL` | `max` | `max` |
 
 > 调试 / 分析 / 提问模式与多模式协调一致，均为 `deepseek-v4-flash`。模式与模型映射见全局规范 `~/.claude/agents/*.md`。
+
+Codex 启动不注入 `ANTHROPIC_*` 环境变量，而是从 `api-keys.json` 读取 Key 并同步写入 `~/.codex/config.toml` 的 `experimental_bearer_token` 字段（用无 BOM 的 UTF-8 写回，避免破坏 TOML）。
+
+「Agent启动」级联菜单下含「同步配置」子项，仅当 `D:\Work\Config\AIConfigs\modes-unified\sync.ps1` 存在时才显示；点击后执行同步（把统一配置 `modes.json` 同步到 `ClaudeCode-Config\modes.json` 与 `Codex-Config\modes.json`）。启动脚本（`launcher_claude.ps1` / `launcher_codex.ps1`）不再在启动工具前自动执行同步。
 
 ---
 
@@ -94,6 +110,7 @@ python main.py status                       # 查看状态
 
 | 日期 | 版本 | 变更说明 |
 |------|------|----------|
+| 2026-08-14 | v4 | 改为级联菜单「Agent启动 → Claude Code / Codex」；API Key 改由 api-keys.json 读取（移除 config.json 及交互式输入）；新增 launcher_claude.ps1 / launcher_codex.ps1；图标生成器重构为三图标（claude/codex/agent） |
 | 2026-08-14 | v3 | 取消双模型变体，简化为单菜单项（ClaudeCode）；启动默认多模式协调模式（deepseek-v4-flash），使用中切换模式对应模型 |
 | 2026-07-25 | v2 | 重构为模版格式（编号章节、添加工作区引用、项目结构、Git 规范）；新增版本记录章节 |
 | — | v1 | 初始版本 |
