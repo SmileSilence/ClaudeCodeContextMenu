@@ -1,11 +1,13 @@
 """
 图标生成器 — 纯 Python 标准库生成 Agent 启动级联菜单的 .ico 文件。
 生成多分辨率图标（16/32/48/256px），Windows 右键菜单使用。
-一次性生成三个图标：
+一次性生成五个图标：
   - claude.ico（Claude 暖橙色）
   - codex.ico（Codex 青色）
+  - dsh.ico（DeepSeek Harness 品牌蓝）
   - agent.ico（Agent 中性蓝）
-三者共享同一套「圆角深色背景 + 星形火花」绘制逻辑，仅主色不同。
+  - mimocode.ico（MiMoCode 紫罗兰色）
+共享同一套「圆角深色背景 + 星形火花」绘制逻辑，仅主色不同。
 """
 
 import struct
@@ -14,7 +16,9 @@ from pathlib import Path
 # 各图标主色（星形火花颜色）
 CLAUDE_ORANGE = (217, 119, 87)    # #D97757 - Claude 暖橙
 CODEX_CYAN = (45, 212, 191)       # #2DD4BF - Codex 青色
+DSH_BLUE = (77, 107, 254)         # #4D6BFE - DeepSeek Harness 品牌蓝
 AGENT_BLUE = (96, 165, 250)       # #60A5FA - Agent 中性蓝
+MIMOCODE_PURPLE = (167, 139, 250) # #A78BFA - MiMoCode 紫罗兰色
 
 # 深色背景（所有图标共用，保持 Claude 风格）
 BG_DARK = (30, 30, 30)            # #1E1E1E
@@ -214,11 +218,13 @@ def generate_ico(output_path: str, primary: tuple, sizes: list = None) -> Path:
 
 
 def generate_icons(output_dir) -> list:
-    """一次性生成全部三个图标，返回生成的 Path 列表。"""
+    """一次性生成全部五个图标，返回生成的 Path 列表。"""
     specs = [
         ("claude.ico", CLAUDE_ORANGE),
         ("codex.ico", CODEX_CYAN),
+        ("dsh.ico", DSH_BLUE),
         ("agent.ico", AGENT_BLUE),
+        ("mimocode.ico", MIMOCODE_PURPLE),
     ]
     generated = []
     for filename, primary in specs:

@@ -2,3 +2,12 @@
 __pycache__/
 *.pyc
 .idea/
+
+# Windows 快捷方式
+*.lnk
+
+# 构建/资源文件
+*.cs
+*.exe
+*.rc
+*.res

@@ -1,9 +1,11 @@
 # Agent 启动 — 右键菜单工具
 
-为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含两个子项：
+为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含四个子项：
 
 - **Claude Code** — 使用 PowerShell 启动并自动注入 DeepSeek API 环境变量，默认进入多模式协调模式（`deepseek-v4-flash`）
 - **Codex** — 使用 PowerShell 启动并同步 DeepSeek API Key 到 Codex 配置
+- **DeepSeek Harness** — 在 `C:\Users\19163\deepseek-harness` checkout 下启动 `pnpm dsh web`（在**独立新窗口**中运行，启动器窗口自动关闭），Web UI 默认 `http://127.0.0.1:3080`，服务就绪后自动打开浏览器（已运行则直接打开）
+- **MiMoCode** — 直接启动 `mimo.exe`
 
 API Key 统一从 `D:\Work\Config\AIConfigs\modes-unified\api-keys.json`（单一事实来源）读取，不再使用项目内的 `config.json`。
 
@@ -33,7 +35,7 @@ python main.py status
 
 ## 图标
 
-由 `generate_icon.py` 生成三个图标（纯 Python 标准库，多分辨率 16/32/48/256px）：
+由 `generate_icon.py` 生成五个图标（纯 Python 标准库，多分辨率 16/32/48/256px）：
 
 ```bash
 python generate_icon.py
@@ -41,4 +43,6 @@ python generate_icon.py
 
 - `claude.ico` — Claude 暖橙色
 - `codex.ico` — Codex 青色
+- `dsh.ico` — DeepSeek Harness 品牌蓝
 - `agent.ico` — Agent 中性蓝
+- `mimocode.ico` — MiMoCode 紫罗兰色

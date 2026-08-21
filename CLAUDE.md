@@ -7,16 +7,16 @@
 
 ## 一、项目概述
 
-为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含「Claude Code」和「Codex」两个子项。使用 PowerShell 启动，自动注入 DeepSeek API 环境变量（API Key 从 api-keys.json 读取）。修改 `HKCU\Software\Classes` 注册表，无需管理员权限。
+为 Windows 文件夹右键菜单添加「Agent 启动」级联菜单，下含「Claude Code」「Codex」「DeepSeek Harness」「MiMoCode」四个子项。Claude Code / Codex 使用 PowerShell 启动并自动注入 DeepSeek API 环境变量（API Key 从 api-keys.json 读取）；DeepSeek Harness 在 checkout 目录启动 `pnpm dsh web`（Web UI，默认 127.0.0.1:3080）；MiMoCode 直接启动 mimo.exe。修改 `HKCU\Software\Classes` 注册表，无需管理员权限。
 
-Claude Code 启动后默认进入**多模式协调模式**（`deepseek-v4-flash`），使用过程中通过切换模式自动对应模型：架构 / 编码模式 → `deepseek-v4-pro[1m]`（主力模型），调试 / 多模式协调 / 分析 / 提问模式 → `deepseek-v4-flash`（快速模型）。Codex 启动后自动同步 DeepSeek API Key 到 Codex 配置。
+Claude Code 启动后默认进入**多模式协调模式**（`deepseek-v4-flash`），使用过程中通过切换模式自动对应模型：架构 / 编码模式 → `deepseek-v4-pro[1m]`（主力模型），调试 / 多模式协调 / 分析 / 提问模式 → `deepseek-v4-flash`（快速模型）。Codex 启动后自动同步 DeepSeek API Key 到 Codex 配置。DeepSeek Harness 不注入环境变量，直接启动 Web UI（端口已占用则仅打开浏览器）。
 
 **技术要点**：
 - 注册表操作使用 `winreg` 标准库
-- 启动调用链：右键菜单 → `powershell.exe` → `.ps1` 脚本（设 env vars / 同步 Key）→ `claude.cmd` / `codex`
+- 启动调用链：右键菜单 → `powershell.exe` → `.ps1` 脚本（设 env vars / 同步 Key / 启动 dsh）→ `claude.cmd` / `codex` / `pnpm dsh web`
 - 支持两个右键场景：`Directory\shell`（右键文件夹）和 `Directory\Background\shell`（右键文件夹空白区域）
-- 级联菜单父键：`AgentLaunch`（显示名「Agent启动」），下含子项 `ClaudeCode` / `Codex`（嵌套 shell 子键，简单名称）
-- 图标由 `generate_icon.py` 生成（纯 Python 标准库，三个图标：claude.ico 暖橙 / codex.ico 青色 / agent.ico 中性蓝）
+- 级联菜单父键：`AgentLaunch`（显示名「Agent启动」），下含子项 `ClaudeCode` / `Codex` / `DeepSeekHarness` / `MiMoCode`（嵌套 shell 子键，简单名称）
+- 图标由 `generate_icon.py` 生成（纯 Python 标准库，五个图标：claude.ico 暖橙 / codex.ico 青色 / dsh.ico 品牌蓝 / agent.ico 中性蓝 / mimocode.ico 紫罗兰色）
 - API Key 单一事实来源：`D:\Work\Config\AIConfigs\modes-unified\api-keys.json`
 
 ---
@@ -28,7 +28,9 @@ AgentLaunchContextMenu/
 ├── main.py                 # 主程序（install / uninstall / status）
 ├── launcher_claude.ps1     # Claude Code 启动脚本（读 api-keys.json）
 ├── launcher_codex.ps1      # Codex 启动脚本（同步 Key 到 config.toml）
-├── generate_icon.py        # 图标生成器（生成 claude.ico / codex.ico / agent.ico）
+├── launcher_dsh.ps1        # DeepSeek Harness 启动脚本（独立新窗口启动 pnpm dsh web + 自动开浏览器）
+├── launcher_mimocode.ps1   # MiMoCode 启动脚本（启动 mimo.exe）
+├── generate_icon.py        # 图标生成器（生成 claude.ico / codex.ico / dsh.ico / agent.ico / mimocode.ico）
 ├── install.bat             # 一键安装
 ├── uninstall.bat           # 一键移除
 ├── status.bat              # 查看状态
@@ -58,11 +60,13 @@ python main.py status                       # 查看状态
 - `HKCU\Software\Classes\Directory\shell\AgentLaunch`
   - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\ClaudeCode`
   - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\Codex`
+  - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\DeepSeekHarness`
+  - `HKCU\Software\Classes\Directory\shell\AgentLaunch\shell\MiMoCode`
 - `HKCU\Software\Classes\Directory\Background\shell\AgentLaunch`（结构相同，command 目标变量用 `%V`）
 
 父键与每个子项的显示名均使用 `MUIVerb` 值，**默认值保持为空**；父键含 `Icon`（agent.ico）与 `SubCommands`（值为**空字符串**），每个子项含 `Icon` 与 `command`。
 
-> 级联菜单采用 Windows 静态级联菜单的「嵌套键」方式：父键 `SubCommands` 值为空字符串，子项作为父键 `shell` 子键下的**简单名称**子键（`ClaudeCode` / `Codex`，不带点号前缀）。若 `SubCommands` 写入子命令名列表或子键名带点号前缀，Windows 会去 `CommandStore` 查找命名空间，导致子项无法展开。
+> 级联菜单采用 Windows 静态级联菜单的「嵌套键」方式：父键 `SubCommands` 值为空字符串，子项作为父键 `shell` 子键下的**简单名称**子键（`ClaudeCode` / `Codex` / `DeepSeekHarness` / `MiMoCode`，不带点号前缀）。若 `SubCommands` 写入子命令名列表或子键名带点号前缀，Windows 会去 `CommandStore` 查找命名空间，导致子项无法展开。
 >
 > 另一个关键约束：**有子菜单的键（父键、以及含 `command` 子键的子项）默认值必须为空**，显示名须改用 `MUIVerb` 值。若给这类键设置了默认值（例如把「Agent启动」写进默认值），Windows 不会显示其子菜单。因此父键与子项的显示名都通过 `MUIVerb` 写入，并确保默认值为空。
 
@@ -110,6 +114,9 @@ Codex 启动不注入 `ANTHROPIC_*` 环境变量，而是从 `api-keys.json` 读
 
 | 日期 | 版本 | 变更说明 |
 |------|------|----------|
+| 2026-08-19 | v7 | 新增「MiMoCode」子项（launcher_mimocode.ps1：启动 mimo.exe）；图标生成器扩为五图标（+mimocode.ico 紫罗兰色） |
+| 2026-08-19 | v6 | DeepSeek Harness 改为在独立新窗口启动服务：launcher_dsh.ps1 双模式（启动器模式检测端口后拉起 `-ServerWindow` 新窗口并自动关闭，服务窗口前台运行 pnpm dsh web）；main.py 中 DSH 子项命令不再带 `-NoExit` |
+| 2026-08-14 | v5 | 新增「DeepSeek Harness」子项（launcher_dsh.ps1：pnpm dsh web + 端口检测 + 自动开浏览器）；图标生成器扩为四图标（+dsh.ico 品牌蓝） |
 | 2026-08-14 | v4 | 改为级联菜单「Agent启动 → Claude Code / Codex」；API Key 改由 api-keys.json 读取（移除 config.json 及交互式输入）；新增 launcher_claude.ps1 / launcher_codex.ps1；图标生成器重构为三图标（claude/codex/agent） |
 | 2026-08-14 | v3 | 取消双模型变体，简化为单菜单项（ClaudeCode）；启动默认多模式协调模式（deepseek-v4-flash），使用中切换模式对应模型 |
 | 2026-07-25 | v2 | 重构为模版格式（编号章节、添加工作区引用、项目结构、Git 规范）；新增版本记录章节 |

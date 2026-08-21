@@ -1,6 +1,6 @@
 r"""
 Agent 启动 右键菜单工具 — Windows 文件夹右键级联菜单
-在文件夹右键菜单中添加「Agent 启动」级联菜单，下含「Claude Code」和「Codex」两个子项。
+在文件夹右键菜单中添加「Agent 启动」级联菜单，下含「Claude Code」「Codex」「MiMoCode」子项。
 使用 PowerShell 启动，自动注入 DeepSeek API 环境变量（API Key 从 api-keys.json 读取）。
 修改 HKCU\Software\Classes 注册表，无需管理员权限。
 """
@@ -35,7 +35,8 @@ API_KEYS_PATH = Path(r"D:\Work\Config\AIConfigs\modes-unified\api-keys.json")
 
 # 可执行文件路径
 CLAUDE_CMD = r"C:\Users\19163\AppData\Roaming\npm\claude.cmd"
-CODEX_CMD = r"C:\Users\19163\AppData\Local\Programs\OpenAI\Codex\bin\codex"
+CODEX_CMD = r"C:\Users\19163\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe"
+MIMOCODE_EXE = r"C:\Users\19163\.mimocode\bin\mimo.exe"
 
 # 注册表基础路径（HKCU 下，无需管理员权限）
 REG_PATHS = {
@@ -47,7 +48,7 @@ REG_PATHS = {
 SYNC_SCRIPT = Path(r"D:\Work\Config\AIConfigs\modes-unified\sync.ps1")
 
 # remove 时需要清理的所有可能子键（含条件性的 SyncConfig，用于清理残留）
-ALL_SUBKEYS = ["ClaudeCode", "Codex", "SyncConfig"]
+ALL_SUBKEYS = ["ClaudeCode", "Codex", "DeepSeekHarness", "MiMoCode", "SyncConfig"]
 
 # 级联菜单子项配置：subkey 名 / 显示名 / 图标路径 / command
 # 注意：subkey 必须是「简单名称」（不带点号前缀），
@@ -55,9 +56,13 @@ ALL_SUBKEYS = ["ClaudeCode", "Codex", "SyncConfig"]
 def build_submenus(target_var: str) -> list:
     """构建所有应显示的子项（含条件性的「同步配置」）。
     每项含 subkey / name / icon / command 四个字段。"""
-    def launcher_cmd(script: Path) -> str:
+    def launcher_cmd(script: Path, keep_open: bool = True) -> str:
+        """构建启动脚本命令。
+        keep_open=False 时省略 -NoExit：脚本退出后启动器窗口自动关闭
+        （launcher_dsh.ps1 会在独立新窗口中启动服务，无需驻留本窗口）。"""
+        no_exit = " -NoExit" if keep_open else ""
         return (
-            f'powershell.exe -NoExit -ExecutionPolicy Bypass '
+            f'powershell.exe{no_exit} -ExecutionPolicy Bypass '
             f'-File "{script}" -TargetDir "{target_var}"'
         )
 
@@ -73,6 +78,19 @@ def build_submenus(target_var: str) -> list:
             "name": "Codex",
             "icon": PROJECT_DIR / "codex.ico",
             "command": launcher_cmd(PROJECT_DIR / "launcher_codex.ps1"),
+        },
+        {
+            "subkey": "DeepSeekHarness",
+            "name": "DeepSeek Harness",
+            "icon": PROJECT_DIR / "dsh.ico",
+            # keep_open=False：DSH 在独立新窗口启动服务，启动器窗口不驻留
+            "command": launcher_cmd(PROJECT_DIR / "launcher_dsh.ps1", keep_open=False),
+        },
+        {
+            "subkey": "MiMoCode",
+            "name": "MiMoCode",
+            "icon": PROJECT_DIR / "mimocode.ico",
+            "command": launcher_cmd(PROJECT_DIR / "launcher_mimocode.ps1"),
         },
     ]
     # 「同步配置」子项：仅当同步脚本存在时才显示。
@@ -270,13 +288,13 @@ def check_status() -> dict:
 # ── UI ───────────────────────────────────────────────
 def print_banner():
     print("=" * 55)
-    print("  Agent 启动 右键菜单工具 — Claude Code / Codex")
+    print("  Agent 启动 右键菜单工具 — Claude Code / Codex / MiMoCode")
     print("=" * 55)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="为 Windows 文件夹右键菜单添加 Agent 启动级联菜单（Claude Code / Codex）"
+        description="为 Windows 文件夹右键菜单添加 Agent 启动级联菜单（Claude Code / Codex / MiMoCode）"
     )
     subparsers = parser.add_subparsers(dest="action", help="操作")
 

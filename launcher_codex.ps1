@@ -27,4 +27,4 @@ Write-Host "╚═════════════════════�
 Set-Location $TargetDir
 Write-Host "工作目录: $TargetDir" -ForegroundColor Green
 
-& "C:\Users\19163\AppData\Local\Programs\OpenAI\Codex\bin\codex"
+& "C:\Users\19163\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe"
