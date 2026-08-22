@@ -1,7 +1,7 @@
 # AgentLaunchContextMenu — 项目规范
 
 > 本文档是项目的规范说明与 AI 助手行为指南。
-> **工作区通用规范**参见父目录的 [`CLAUDE.md`](../CLAUDE.md)。
+> **工作区通用规范**参见父目录的 [`AGENTS.md`](../AGENTS.md)。
 
 ---
 
@@ -34,7 +34,7 @@ AgentLaunchContextMenu/
 ├── install.bat             # 一键安装
 ├── uninstall.bat           # 一键移除
 ├── status.bat              # 查看状态
-├── CLAUDE.md               # 项目规范（本文档）
+├── AGENTS.md               # 项目规范（本文档）
 ├── README.md               # 使用说明
 └── requirements.txt        # Python 依赖
 ```

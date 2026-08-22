@@ -9,6 +9,12 @@ if (-not (Test-Path $mimoExe)) {
     exit 1
 }
 
+# 确保 npm 目录在 PATH 中（快捷方式启动时 PATH 可能不完整）
+$npmDir = "$env:APPDATA\npm"
+if (Test-Path $npmDir) {
+    $env:Path = "$npmDir;$env:Path"
+}
+
 Write-Host "=== MiMoCode ===" -ForegroundColor Cyan
 
 Set-Location $TargetDir
