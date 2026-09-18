@@ -72,6 +72,8 @@ python main.py status                       # 查看状态
 
 安装时会自动清理旧版菜单项（v3 的 `ClaudeCode`、v2 的 `ClaudeCodeV4Pro` / `ClaudeCodeV4Flash`）及旧启动脚本（`launcher.ps1` / `launcher_v4pro.ps1` / `launcher_v4flash.ps1`）。
 
+**卸载删除顺序**：按「子项 `command` → 子项键 → `shell` 中间键 → 父键」逐层删除。`winreg.DeleteKey` 不能删除仍含子键的键——若不删中间的 `shell` 子键（即使已空），父键删除必然失败，残留的父键（带 `MUIVerb=Agent启动`）仍会被 Windows 渲染进右键菜单；卸载时还会兜底清理 `shell` 下不在子项清单内的未知残留子键。删除失败必须显式报错，不得静默提示「移除完成」。
+
 ### 3.3 环境变量配置
 
 启动默认进入**多模式协调模式**，环境变量按 `deepseek-v4-flash` 注入；使用过程中切换模式自动对应模型：
@@ -114,6 +116,7 @@ Codex 启动不注入 `ANTHROPIC_*` 环境变量，而是从 `api-keys.json` 读
 
 | 日期 | 版本 | 变更说明 |
 |------|------|----------|
+| 2026-08-19 | v8 | 修复卸载残留 bug：删除父键前先删 `shell` 中间键并兜底清理未知残留子键（空 `shell` 残留曾导致父键删不掉、菜单仍显示）；卸载失败改为显式报错（此前静默提示「移除完成」） |
 | 2026-08-19 | v7 | 新增「MiMoCode」子项（launcher_mimocode.ps1：启动 mimo.exe）；图标生成器扩为五图标（+mimocode.ico 紫罗兰色） |
 | 2026-08-19 | v6 | DeepSeek Harness 改为在独立新窗口启动服务：launcher_dsh.ps1 双模式（启动器模式检测端口后拉起 `-ServerWindow` 新窗口并自动关闭，服务窗口前台运行 pnpm dsh web）；main.py 中 DSH 子项命令不再带 `-NoExit` |
 | 2026-08-14 | v5 | 新增「DeepSeek Harness」子项（launcher_dsh.ps1：pnpm dsh web + 端口检测 + 自动开浏览器）；图标生成器扩为四图标（+dsh.ico 品牌蓝） |

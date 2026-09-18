@@ -240,16 +240,17 @@ def add_context_menu(context: str) -> bool:
 
 
 def remove_context_menu(context: str) -> bool:
-    """移除级联右键菜单。按「子项 command → 子项键 → 父键」顺序删除。"""
+    """移除级联右键菜单。按「子项 command → 子项键 → shell 中间键 → 父键」顺序删除。"""
     base = REG_PATHS[context]
     parent_path = f"{base}\\{AGENT_LAUNCH_KEY}"
+    shell_path = f"{parent_path}\\shell"
     errors = []
 
     # 先删除各子项的 command 与子项键。
     # 遍历固定的 ALL_SUBKEYS（含条件性的 SyncConfig），而非动态构建的列表：
     # 即使 sync.ps1 已不存在，「同步配置」残留键也能被清理干净。
     for subkey in ALL_SUBKEYS:
-        submenu_path = f"{parent_path}\\shell\\{subkey}"
+        submenu_path = f"{shell_path}\\{subkey}"
         command_path = f"{submenu_path}\\command"
         for path in [command_path, submenu_path]:
             try:
@@ -260,6 +261,40 @@ def remove_context_menu(context: str) -> bool:
             except OSError as e:
                 errors.append(f"HKCU\\{path}: {e}")
 
+    # 兜底清理 shell 子键下不在 ALL_SUBKEYS 清单内的残留子键（旧版本遗留）。
+    # winreg.DeleteKey 不能删除仍含子键的键，任何残留都会连锁导致父键删除失败、
+    # 「Agent启动」菜单项继续显示（2026-08 实际发生的卸载残留问题）。
+    try:
+        shell_key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, shell_path)
+        try:
+            count, _, _ = winreg.QueryInfoKey(shell_key)
+            leftovers = [winreg.EnumKey(shell_key, i) for i in range(count)]
+        finally:
+            winreg.CloseKey(shell_key)
+        for subkey in leftovers:
+            if subkey in ALL_SUBKEYS:
+                continue  # 上一步已处理过，避免重复报错
+            for path in [rf"{shell_path}\{subkey}\command", rf"{shell_path}\{subkey}"]:
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                    print(f"  ✓ 已清理残留子键: HKCU\\{path}")
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    errors.append(f"HKCU\\{path}: {e}")
+    except FileNotFoundError:
+        pass  # shell 子键本就不存在，无需兜底
+
+    # 删除 shell 中间键本身：即使所有子项已删光，残留的空 shell 子键
+    # 依然会让父键删除失败，菜单项将继续显示。
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, shell_path)
+        print(f"  ✓ 已删除: HKCU\\{shell_path}")
+    except FileNotFoundError:
+        print(f"  - 不存在，跳过: HKCU\\{shell_path}")
+    except OSError as e:
+        errors.append(f"HKCU\\{shell_path}: {e}")
+
     # 最后删除父键
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, parent_path)
@@ -268,6 +303,13 @@ def remove_context_menu(context: str) -> bool:
         print(f"  - 不存在，跳过: HKCU\\{parent_path}")
     except OSError as e:
         errors.append(f"HKCU\\{parent_path}: {e}")
+
+    # 删除失败必须显式报告：此前错误被静默收集而 main 仍打印「移除完成」，
+    # 用户无从察觉卸载未生效。
+    if errors:
+        print("  ✗ 以下键删除失败（右键菜单可能仍显示）:")
+        for err in errors:
+            print(f"    - {err}")
 
     return len(errors) == 0
 
@@ -344,13 +386,18 @@ def main():
         contexts = ["folder", "background"] if args.context == "both" else [args.context]
 
         print("正在移除级联右键菜单...\n")
+        all_ok = True
         for ctx in contexts:
             ctx_label = "文件夹右键" if ctx == "folder" else "文件夹空白处右键"
             print(f"  [{ctx_label}]")
-            remove_context_menu(ctx)
+            if not remove_context_menu(ctx):
+                all_ok = False
             print()
 
-        print("移除完成。")
+        if all_ok:
+            print("移除完成。")
+        else:
+            print("移除未完全成功，请按上方错误信息处理后重试。")
 
     elif args.action == "status":
         print()
